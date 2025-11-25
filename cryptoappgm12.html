@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wyckoff Pro Terminal 12.1 (Stable Fix)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Lightweight Charts -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+
+    <!-- SheetJS -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+                    colors: {
+                        dark: { 950: '#05070a', 900: '#0b0e14', 800: '#151a23', 700: '#232a3b', 600: '#374151' },
+                        brand: { 500: '#3b82f6', 600: '#2563eb' },
+                        wyckoff: { acc: '#10b981', dist: '#ef4444', mark: '#f59e0b' },
+                        score: { high: '#10b981', mid: '#f59e0b', low: '#ef4444' }
+                    },
+                    animation: { 'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #05070a; color: #e5e7eb; overflow-x: hidden; padding-bottom: 450px; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0e14; }
+        ::-webkit-scrollbar-thumb { background: #232a3b; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        
+        .glass { background: rgba(11, 14, 20, 0.95); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
+        .table-fixed-header thead { position: sticky; top: 0; z-index: 20; background-color: #0b0e14; }
+        .table-row-hover:hover td { background-color: rgba(59, 130, 246, 0.08); }
+        
+        /* Tooltip Panel Animation */
+        #metric-tooltip-overlay { 
+            box-shadow: 0 -10px 60px rgba(0,0,0,0.95), 0 -1px 0 rgba(255,255,255,0.1); 
+            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+            will-change: transform, opacity;
+        }
+        
+        .tip-head { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; color: #60a5fa; font-weight: 800; margin-bottom: 4px; border-bottom: 1px solid rgba(59, 130, 246, 0.2); padding-bottom: 2px; display: inline-block;}
+        .tip-body { font-size: 0.75rem; color: #9ca3af; line-height: 1.5; margin-bottom: 12px; }
+        .tip-accent { color: #e5e7eb; font-weight: 600; }
+        
+        /* Interactive Elements Cursor */
+        [data-tip] { cursor: help; border-bottom: 1px dotted rgba(156, 163, 175, 0.4); }
+        [data-tip]:hover { border-bottom-color: #3b82f6; color: #fff; }
+        
+        .card-enter { animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .pulse-green { animation: pulseG 0.8s; } .pulse-red { animation: pulseR 0.8s; }
+        @keyframes pulseG { 0% { color: #10b981; text-shadow: 0 0 10px rgba(16,185,129,0.5); } 100% { color: inherit; } }
+        @keyframes pulseR { 0% { color: #ef4444; text-shadow: 0 0 10px rgba(239,68,68,0.5); } 100% { color: inherit; } }
+        .sparkline-path { stroke-dasharray: 1000; stroke-dashoffset: 1000; animation: drawSpark 2s ease-out forwards; }
+        @keyframes drawSpark { to { stroke-dashoffset: 0; } }
+        .modal-overlay { background-color: rgba(0,0,0,0.8); backdrop-filter: blur(4px); }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col font-sans selection:bg-brand-500 selection:text-white">
+
+    <!-- Header -->
+    <header class="glass sticky top-0 z-50 border-b border-gray-800 shadow-lg">
+        <div class="max-w-[1800px] mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="w-10 h-10 bg-gradient-to-br from-brand-600 to-indigo-800 rounded-lg flex items-center justify-center shadow-lg shadow-brand-glow" data-tip="sys_logo">
+                    <i class="fa-solid fa-layer-group text-white text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-xl text-white tracking-tight">Wyckoff<span class="text-brand-500">Pro</span> <span class="text-[10px] text-gray-500 border border-gray-700 rounded px-1 ml-1 align-top">v12.1</span></h1>
+                    <div class="flex items-center gap-2 text-[10px] text-gray-400 font-mono mt-1">
+                        <span class="hidden sm:inline">CLIQUE NOS DADOS PARA AULA COMPLETA</span>
+                        <span class="w-1 h-1 rounded-full bg-gray-600 hidden sm:inline"></span>
+                        <span id="last-update" data-tip="sys_update">Conectando...</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="hidden md:flex flex-col items-end mr-2" data-tip="sys_auto_refresh">
+                    <span class="text-[9px] text-gray-500 uppercase tracking-widest">Auto-Refresh</span>
+                    <span id="countdown" class="text-xs font-mono font-bold text-brand-500">60s</span>
+                </div>
+                <button onclick="App.Export.openModal()" class="p-2 bg-dark-800 hover:text-green-400 border border-gray-700 rounded-lg transition-all" data-tip="sys_export"><i class="fa-solid fa-file-excel"></i></button>
+                <button onclick="App.Core.refreshData()" class="group p-2 bg-brand-600 hover:bg-brand-500 rounded-lg text-white shadow-lg" data-tip="sys_manual_refresh"><i class="fa-solid fa-rotate group-hover:rotate-180 transition-transform duration-500"></i></button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Wyckoff Legend -->
+    <div class="bg-dark-900 border-b border-gray-800 py-2 shadow-inner">
+        <div class="max-w-[1800px] mx-auto px-4 flex gap-4 overflow-x-auto no-scrollbar items-center">
+            <span class="font-bold text-gray-500 uppercase tracking-widest text-[10px] shrink-0 flex items-center" data-tip="wyckoff_intro">Wyckoff 2.0:</span>
+            <div class="flex gap-2 shrink-0 text-xs">
+                <span class="px-2 py-1 bg-dark-800 border border-gray-700 rounded hover:bg-dark-700 transition-colors" data-tip="wy_sc"><span class="w-2 h-2 inline-block rounded-full bg-wyckoff-acc mr-1"></span>SC</span>
+                <span class="px-2 py-1 bg-dark-800 border border-gray-700 rounded hover:bg-dark-700 transition-colors" data-tip="wy_spring"><span class="w-2 h-2 inline-block rounded-full bg-wyckoff-acc border border-white mr-1"></span>Spring</span>
+                <span class="px-2 py-1 bg-dark-800 border border-gray-700 rounded hover:bg-dark-700 transition-colors" data-tip="wy_sos"><span class="w-2 h-2 inline-block rounded-full bg-blue-500 mr-1"></span>SOS</span>
+                <span class="px-2 py-1 bg-dark-800 border border-gray-700 rounded hover:bg-dark-700 transition-colors" data-tip="wy_utad"><span class="w-2 h-2 inline-block rounded-full bg-wyckoff-dist border border-white mr-1"></span>UTAD</span>
+            </div>
+        </div>
+    </div>
+
+    <main class="flex-1 max-w-[1800px] mx-auto px-4 py-6 w-full gap-8 flex flex-col">
+        
+        <!-- TOP 4 LISTS -->
+        <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 h-[320px]">
+            <!-- Gainers -->
+            <div class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col border-t-4 border-t-green-500 shadow-lg">
+                <div class="bg-dark-800/90 p-3 border-b border-gray-700 flex justify-between items-center shrink-0">
+                    <h3 class="text-green-400 font-bold text-xs uppercase tracking-wide flex items-center gap-2" data-tip="hl_gain_title"><i class="fa-solid fa-arrow-trend-up"></i> Top 10 Altas (24h)</h3>
+                </div>
+                <div class="overflow-y-auto flex-1 scrollbar-thin"><table class="w-full text-left text-[10px]"><thead class="bg-dark-950 text-gray-500 sticky top-0"><tr><th class="p-2 font-bold" data-tip="col_ticker">Token</th><th class="p-2 text-right font-bold" data-tip="col_price">Preço</th><th class="p-2 text-right font-bold" data-tip="col_chg">% 24h</th></tr></thead><tbody id="list-gainers" class="text-gray-300 divide-y divide-gray-800"></tbody></table></div>
+            </div>
+            <!-- Losers -->
+            <div class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col border-t-4 border-t-red-500 shadow-lg">
+                <div class="bg-dark-800/90 p-3 border-b border-gray-700 flex justify-between items-center shrink-0">
+                    <h3 class="text-red-400 font-bold text-xs uppercase tracking-wide flex items-center gap-2" data-tip="hl_loss_title"><i class="fa-solid fa-arrow-trend-down"></i> Top 10 Baixas (24h)</h3>
+                </div>
+                <div class="overflow-y-auto flex-1 scrollbar-thin"><table class="w-full text-left text-[10px]"><thead class="bg-dark-950 text-gray-500 sticky top-0"><tr><th class="p-2 font-bold" data-tip="col_ticker">Token</th><th class="p-2 text-right font-bold" data-tip="col_price">Preço</th><th class="p-2 text-right font-bold" data-tip="col_chg">% 24h</th></tr></thead><tbody id="list-losers" class="text-gray-300 divide-y divide-gray-800"></tbody></table></div>
+            </div>
+            <!-- Setup -->
+            <div class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col border-t-4 border-t-blue-500 shadow-lg">
+                <div class="bg-dark-800/90 p-3 border-b border-gray-700 flex justify-between items-center shrink-0">
+                    <h3 class="text-blue-400 font-bold text-xs uppercase tracking-wide flex items-center gap-2" data-tip="hl_setup_title"><i class="fa-solid fa-crosshairs"></i> Top 10 Score Pro</h3>
+                </div>
+                <div class="overflow-y-auto flex-1 scrollbar-thin"><table class="w-full text-left text-[10px]"><thead class="bg-dark-950 text-gray-500 sticky top-0"><tr><th class="p-2 font-bold" data-tip="col_ticker">Token</th><th class="p-2 text-center font-bold" data-tip="col_score">Score</th><th class="p-2 text-right font-bold" data-tip="col_phase">Fase</th></tr></thead><tbody id="list-attraction" class="text-gray-300 divide-y divide-gray-800"></tbody></table></div>
+            </div>
+            <!-- Oversold -->
+            <div class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col border-t-4 border-t-purple-500 shadow-lg">
+                <div class="bg-dark-800/90 p-3 border-b border-gray-700 flex justify-between items-center shrink-0">
+                    <h3 class="text-purple-400 font-bold text-xs uppercase tracking-wide flex items-center gap-2" data-tip="hl_oversold_title"><i class="fa-solid fa-layer-group"></i> Top 10 Sobrevenda</h3>
+                </div>
+                <div class="overflow-y-auto flex-1 scrollbar-thin"><table class="w-full text-left text-[10px]"><thead class="bg-dark-950 text-gray-500 sticky top-0"><tr><th class="p-2 font-bold" data-tip="col_ticker">Token</th><th class="p-2 text-center font-bold" data-tip="col_rsi">RSI (14)</th><th class="p-2 text-right font-bold" data-tip="col_sr">Suporte</th></tr></thead><tbody id="list-oversold" class="text-gray-300 divide-y divide-gray-800"></tbody></table></div>
+            </div>
+        </section>
+
+        <!-- Tabela Ranking -->
+        <section class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col h-[400px] shadow-xl">
+            <div class="bg-dark-800/80 p-4 border-b border-gray-700 flex justify-between items-center shrink-0">
+                <h3 class="text-white font-bold text-sm flex items-center gap-2" data-tip="rank_title_main"><i class="fa-solid fa-list text-yellow-500"></i> Ranking Geral Profissional</h3>
+            </div>
+            <div class="overflow-y-auto flex-1 scrollbar-thin table-fixed-header">
+                <table class="w-full text-left text-xs">
+                    <thead class="text-gray-400 uppercase font-bold tracking-wider text-[10px]">
+                        <tr>
+                            <th class="p-3 text-center w-12 bg-dark-900" data-tip="rank_pos">#</th>
+                            <th class="p-3 bg-dark-900" data-tip="rank_ticker">Token</th>
+                            <th class="p-3 text-center bg-dark-900" data-tip="rank_score">Score</th>
+                            <th class="p-3 text-center bg-dark-900" data-tip="rank_rsi">RSI</th>
+                            <th class="p-3 text-center bg-dark-900" data-tip="rank_macd">MACD Hist</th>
+                            <th class="p-3 text-center bg-dark-900" data-tip="rank_sr">Suporte Real</th>
+                            <th class="p-3 bg-dark-900" data-tip="rank_phase">Estrutura Wyckoff</th>
+                            <th class="p-3 text-right bg-dark-900" data-tip="rank_action">Ação</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ranking-body" class="divide-y divide-gray-800 text-gray-300">
+                        <tr><td colspan="8" class="p-8 text-center text-gray-600 italic animate-pulse">Carregando motor matemático...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Grid de Cards -->
+        <div class="flex items-center gap-2 mt-4">
+            <input type="text" id="add-input" placeholder="Add Token (ex: SOL)..." class="bg-dark-900 border border-gray-700 rounded px-3 py-1.5 text-sm focus:border-brand-500 outline-none w-40 uppercase" data-tip="input_add">
+            <button onclick="App.Token.add()" class="bg-brand-600 hover:bg-brand-500 text-white px-3 py-1.5 rounded text-sm"><i class="fa-solid fa-plus"></i></button>
+        </div>
+        <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6 pb-10"></div>
+    </main>
+
+    <!-- Tooltip Overlay -->
+    <div id="metric-tooltip-overlay" class="fixed bottom-0 left-0 right-0 bg-dark-950 border-t-2 border-brand-500/50 p-6 transform translate-y-full opacity-0 pointer-events-none z-[100] h-[450px] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 shadow-[0_-20px_60px_rgba(0,0,0,0.95)] overflow-y-auto">
+        <button onclick="App.UI.closeTooltip()" class="absolute top-2 right-4 text-gray-500 hover:text-white text-xl"><i class="fa-solid fa-times"></i></button>
+        <!-- Content -->
+    </div>
+
+    <!-- Modal Export -->
+    <div id="export-modal" class="fixed inset-0 z-[120] hidden modal-overlay flex items-center justify-center p-4">
+        <div class="bg-dark-900 border border-gray-700 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div class="bg-dark-800 p-4 border-b border-gray-700 flex justify-between items-center">
+                <h3 class="text-white font-bold">Exportar Dados</h3>
+                <button onclick="App.Export.closeModal()" class="text-gray-500 hover:text-white"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <button onclick="App.Export.gen()" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-3 rounded-lg shadow-lg">Baixar Relatório .XLSX</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Template Card -->
+    <template id="card-template">
+        <div class="card glass rounded-xl overflow-hidden hover:border-gray-500 transition-all duration-300 card-enter flex flex-col group border-t-2 border-t-transparent shadow-lg" data-symbol="">
+            <button class="btn-remove absolute top-2 right-2 text-gray-600 hover:text-red-500 z-20 opacity-0 group-hover:opacity-100 p-2 transition-opacity bg-dark-900/80 rounded-full backdrop-blur-sm" title="Remover"><i class="fa-solid fa-times"></i></button>
+            <div class="absolute inset-0 z-0 opacity-20 pointer-events-none h-24 top-0 mask-image-gradient" data-tip="val_spark"><svg class="sparkline-svg w-full h-full" preserveAspectRatio="none"><path class="sparkline-path fill-none stroke-brand-500 stroke-[1.5]" d=""></path></svg></div>
+            
+            <div class="p-4 cursor-pointer card-header relative z-10 bg-gradient-to-b from-dark-800/40 to-transparent" onclick="App.UI.toggleCard(this)">
+                <div class="flex justify-between items-start mb-2">
+                    <div class="flex items-center gap-3">
+                        <div class="relative w-10 h-10">
+                            <img src="" class="w-10 h-10 rounded-full bg-dark-900 border border-gray-800 p-0.5 symbol-img shadow-lg object-cover" onerror="App.UI.imgError(this)">
+                            <div class="score-badge absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-black border border-white shadow-sm" data-tip="val_score">--</div>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-white text-lg symbol-ticker leading-none" data-tip="lbl_ticker">BTC</h3>
+                            <span class="wyckoff-badge text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-gray-800 text-gray-500 mt-1 inline-block" data-tip="val_phase">NEUTRO</span>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-xl font-mono font-bold text-white price-display" data-tip="val_price">$0.00</div>
+                        <div class="text-xs font-bold percent-display text-gray-500" data-tip="val_chg_24h">0.00%</div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 gap-1 text-[9px] font-mono text-gray-400 pt-2 border-t border-gray-800/50">
+                    <div class="text-center" data-tip="lbl_rsi">RSI: <span class="metric-rsi text-white" data-tip="val_rsi">--</span></div>
+                    <div class="text-center" data-tip="lbl_adx">ADX: <span class="metric-adx text-white" data-tip="val_adx">--</span></div>
+                    <div class="text-center" data-tip="lbl_sr">SR: <span class="metric-sr text-white" data-tip="val_sr">--</span></div>
+                </div>
+            </div>
+
+            <div class="card-body hidden border-t border-gray-800 bg-dark-900 relative z-20 p-4">
+                <div class="h-40 w-full bg-black rounded border border-gray-800 chart-container mb-4" data-tip="val_chart"></div>
+                <div class="space-y-4">
+                    <div class="bg-dark-950 p-2 rounded border border-gray-800">
+                        <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-1 border-b border-gray-800 pb-1">Performance</h5>
+                        <div class="grid grid-cols-4 gap-2 text-[10px] font-mono text-center">
+                            <div class="cursor-help" data-tip="lbl_chg_1h"><span class="text-gray-600 block">1h</span><span class="val-1h text-white" data-tip="val_chg_1h">--</span></div>
+                            <div class="cursor-help" data-tip="lbl_chg_24h"><span class="text-gray-600 block">24h</span><span class="val-24h text-white" data-tip="val_chg_24h">--</span></div>
+                            <div class="cursor-help" data-tip="lbl_chg_7d"><span class="text-gray-600 block">7d</span><span class="val-7d text-white" data-tip="val_chg_7d">--</span></div>
+                            <div class="cursor-help" data-tip="lbl_chg_30d"><span class="text-gray-600 block">30d</span><span class="val-30d text-white" data-tip="val_chg_30d">--</span></div>
+                        </div>
+                    </div>
+                    <div class="bg-dark-950 p-2 rounded border border-gray-800">
+                        <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-1 border-b border-gray-800 pb-1">Técnico</h5>
+                        <div class="grid grid-cols-3 gap-2 text-[10px] font-mono">
+                            <div class="flex justify-between" data-tip="lbl_atr"><span class="text-gray-600">ATR</span><span class="val-atr text-white" data-tip="val_atr">--</span></div>
+                            <div class="flex justify-between" data-tip="lbl_ema"><span class="text-gray-600">EMA200</span><span class="val-ema text-white" data-tip="val_ema">--</span></div>
+                            <div class="flex justify-between" data-tip="lbl_vwap"><span class="text-gray-600">VWAP</span><span class="val-vwap text-white" data-tip="val_vwap">--</span></div>
+                            <div class="flex justify-between" data-tip="lbl_obv"><span class="text-gray-600">OBV</span><span class="val-obv text-white" data-tip="val_obv">--</span></div>
+                            <div class="flex justify-between" data-tip="lbl_macd"><span class="text-gray-600">MACD</span><span class="val-macd text-white" data-tip="val_macd">--</span></div>
+                            <div class="flex justify-between" data-tip="lbl_bb"><span class="text-gray-600">BB</span><span class="val-bb text-white" data-tip="val_bb">--</span></div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="bg-dark-950 p-2 rounded border border-gray-800">
+                            <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-1 border-b border-gray-800 pb-1" data-tip="lbl_fib">Fibonacci</h5>
+                            <div class="space-y-1 text-[10px] font-mono">
+                                <div class="flex justify-between" data-tip="val_f1618"><span class="text-gray-600">1.618</span><span class="val-f1618 text-red-400">--</span></div>
+                                <div class="flex justify-between" data-tip="val_f0618"><span class="text-gray-600">0.618</span><span class="val-f0618 text-brand-400">--</span></div>
+                                <div class="flex justify-between" data-tip="val_f0382"><span class="text-gray-600">0.382</span><span class="val-f0382 text-green-400">--</span></div>
+                            </div>
+                        </div>
+                        <div class="bg-dark-950 p-2 rounded border border-gray-800 flex flex-col justify-between">
+                            <div>
+                                <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-1 border-b border-gray-800 pb-1">Avaliação</h5>
+                                <div class="flex justify-between text-[10px]" data-tip="m_vs_btc"><span class="text-gray-600">vs BTC</span><span class="val-vsbtc text-white">--</span></div>
+                                <div class="flex justify-between text-[10px]" data-tip="m_eval"><span class="text-gray-600">Sinal</span><span class="val-eval font-bold text-white">--</span></div>
+                            </div>
+                            <button class="w-full bg-brand-900/30 text-brand-500 text-[9px] border border-brand-900 rounded py-1 mt-1 hover:bg-brand-900/50 transition-colors" onclick="App.Alerts.addSuggest(this)" data-tip="alert_auto">+ Alerta</button>
+                        </div>
+                    </div>
+                    <div class="bg-dark-950 p-2 rounded border border-gray-800" data-tip="m_history">
+                        <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-1 border-b border-gray-800 pb-1">Simulador</h5>
+                        <div class="grid grid-cols-2 gap-2 mb-2">
+                            <button class="bg-green-900/20 text-green-500 text-[10px] py-1 rounded border border-green-900/50 hover:bg-green-900/40 transition-colors" onclick="App.Trade.exec(this,'buy')">COMPRAR</button>
+                            <button class="bg-red-900/20 text-red-500 text-[10px] py-1 rounded border border-red-900/50 hover:bg-red-900/40 transition-colors" onclick="App.Trade.exec(this,'sell')">VENDER</button>
+                        </div>
+                        <div class="trade-list text-[9px] text-gray-600 text-center italic">Sem operações.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        const App = {
+            State: {
+                tokens: JSON.parse(localStorage.getItem('wyckoff_tokens')) || ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT', 'PEPEUSDT', 'BNBUSDT', 'ADAUSDT'],
+                alerts: JSON.parse(localStorage.getItem('wyckoff_alerts')) || [],
+                trades: JSON.parse(localStorage.getItem('wyckoff_trades')) || [],
+                klines1h: {}, klines1d: {}, metrics: {}, ws: null, charts: {}, activeCard: null
+            },
+
+            // 1. MASTERCLASS LIBRARY (Deep Educational Content)
+            Library: {
+                // --- LABELS (CONCEITOS) ---
+                'lbl_ticker': { title: "Ativo (Ticker)", what: "O símbolo de negociação do ativo na Binance.", calc: "Padrão internacional.", interp: "Identidade única do token.", action: "Verifique se é o par correto (USDT).", error: "Confundir tokens com nomes similares.", tip: "Em altcoins menores, verifique sempre o volume para evitar armadilhas de liquidez." },
+                
+                'lbl_price': { title: "Preço de Mercado", what: "O valor atual da última negociação realizada.", calc: "Streaming via WebSocket em tempo real.", interp: "O consenso momentâneo de valor entre compradores e vendedores.", action: "Base para todas as ordens.", error: "Achar que preço baixo significa barato (market cap importa).", tip: "Observe a velocidade das mudanças (ticks) para sentir a pressão de compra/venda." },
+                
+                'lbl_rsi': { 
+                    title: "RSI (Índice de Força Relativa)", 
+                    what: "Oscilador de momentum que mede a velocidade e a mudança dos movimentos de preços.", 
+                    calc: "100 - (100 / (1 + RS)), onde RS é a média de ganhos dividida pela média de perdas em 14 períodos.", 
+                    interp: "0-30: Sobrevenda (Verde). 70-100: Sobrecompra (Vermelho). 50: Neutro.", 
+                    action: "Busque compras quando RSI < 30 e o preço encontra suporte. Busque vendas quando RSI > 70 e há resistência.", 
+                    error: "Vender apenas porque está 'sobrecomprado'. Em tendências fortes, o RSI pode ficar > 70 por muito tempo.", 
+                    ignore: "Durante 'pumps' parabólicos ou 'dumps' de pânico extremo.", 
+                    confluencia: "Combine com Bandas de Bollinger ou Suporte/Resistência.", 
+                    wyckoff: "Essencial para identificar 'Springs' (fundo com RSI divergente).", 
+                    fib: "RSI < 30 em um nível de Fib 0.618 é um setup de alta probabilidade." 
+                },
+
+                'lbl_macd': { title: "MACD (Convergência/Divergência)", what: "Indicador de tendência que mostra a relação entre duas médias móveis.", calc: "Linha MACD = EMA(12) - EMA(26). Histograma = MACD - Sinal(9).", interp: "Histograma Verde: Momentum de alta crescendo. Vermelho: Momentum de baixa.", action: "Cruzamentos da linha zero ou divergências no histograma.", error: "Usar em mercados laterais (gera muitos sinais falsos).", tip: "Divergências no histograma muitas vezes antecipam a virada de preço antes do preço em si." },
+
+                'lbl_atr': { title: "ATR (Average True Range)", what: "Mede a volatilidade do mercado, decompondo todo o range de preço.", calc: "Média móvel (14) do maior valor entre: (H-L), |H-FechamentoAnt|, |L-FechamentoAnt|.", interp: "ATR Alto = Alta volatilidade (Risco maior). ATR Baixo = Consolidação.", action: "Use para definir Stop Loss dinâmico (ex: Preço - 2x ATR).", error: "Achar que ATR indica direção. Ele só indica intensidade.", tip: "Um aumento súbito no ATR após uma consolidação geralmente indica o início de uma nova tendência explosiva." },
+
+                'lbl_bb': { title: "Bandas de Bollinger", what: "Canais de volatilidade baseados em desvio padrão.", calc: "Média Móvel Simples (20) +/- 2 Desvios Padrão.", interp: "Preço tocando banda superior = Esticado. Banda inferior = Descontado.", action: "Reversão à média ou 'Squeeze' (estreitamento) seguido de rompimento.", error: "Comprar só porque tocou na banda inferior (pode 'surfar' a banda na queda).", tip: "Aguarde um candle de fechamento dentro da banda após um toque fora para confirmar reversão." },
+
+                'lbl_adx': { title: "ADX (Índice Direcional Médio)", what: "Mede a força de uma tendência, independente da direção.", calc: "Suavização das diferenças entre +DI e -DI.", interp: "Abaixo de 20: Sem tendência (Lateral). Acima de 25: Tendência forte.", action: "Se > 25, use estratégias de tendência (médias). Se < 20, use osciladores (RSI/Stoch).", error: "Achar que ADX subindo significa preço subindo. ADX sobe em tendências de baixa fortes também.", tip: "O melhor momento para entrar é quando o ADX cruza 20 para cima." },
+
+                'lbl_obv': { title: "OBV (On Balance Volume)", what: "Indicador de fluxo de volume acumulado.", calc: "Soma volume em dias de alta, subtrai em dias de baixa.", interp: "Confirma a tendência. Topos ascendentes no OBV confirmam topos no preço.", action: "Divergências: Preço sobe mas OBV desce = Fraqueza (Distribuição).", error: "Ignorar o volume em rompimentos.", tip: "Em Wyckoff, OBV subindo com preço lateral indica Acumulação (Smart Money comprando)." },
+
+                'lbl_vwap': { title: "VWAP (Preço Médio Ponderado)", what: "A média real paga por todos os participantes no período.", calc: "Soma(Preço * Volume) / Volume Total.", interp: "Acima da VWAP = Compradores no controle. Abaixo = Vendedores.", action: "Suporte institucional em tendências de alta.", tip: "Grandes fundos usam a VWAP para executar ordens sem mover o mercado." },
+
+                'lbl_fib': { title: "Fibonacci", what: "Sequência matemática que descreve padrões naturais de crescimento e retração.", calc: "Níveis derivados da proporção áurea (1.618).", interp: "Zonas onde o preço 'respira' (corrige) antes de continuar.", tip: "Confluência é chave. Fib 0.618 + Suporte Anterior + EMA 200 = Zona de Ouro." },
+
+                'lbl_ema': { title: "Média Exponencial (EMA)", what: "Média de preço que dá mais peso aos dados recentes.", calc: "Fórmula exponencial sobre 200 períodos.", interp: "Filtro de tendência de longo prazo.", action: "Compra apenas se Preço > EMA 200.", tip: "Funciona como suporte dinâmico em tendências fortes." },
+
+                // --- VALUES (LEITURAS PRÁTICAS) ---
+                'val_score': { title: "Score Técnico IA", what: "Nota de 0 a 100 calculada pelo algoritmo.", calc: "Soma ponderada: RSI, Tendência, Wyckoff, Suporte.", interp: "> 70: Setup de Compra Forte (Verde). < 30: Setup Fraco (Vermelho).", action: "Use para filtrar as melhores oportunidades da lista.", error: "Seguir cegamente sem olhar o gráfico.", tip: "Scores acima de 80 são raros e indicam alinhamento total." },
+
+                'val_rsi': { title: "Leitura do RSI", what: "O valor numérico atual do oscilador.", interp: "Se < 30 (Verde), o ativo está estatisticamente 'barato' no curto prazo.", action: "Procure gatilhos de compra (candlestick patterns).", tip: "Em 'Bull Runs', o RSI pode não cair abaixo de 40. Ajuste sua expectativa." },
+
+                'val_adx': { title: "Leitura do ADX", what: "Força atual da tendência.", interp: "Se < 20, o mercado está 'dormindo' ou acumulando. Se > 40, a tendência está super esticada.", tip: "Rompimentos com ADX baixo tendem a falhar. Espere o ADX empinar." },
+
+                'val_sr': { title: "Distância do Suporte", what: "Quão perto o preço está de uma zona de compra ideal.", calc: "Distância % para a Banda de Bollinger Inferior ou Pivô.", interp: "'Muito Próximo' (<1.5%) oferece o melhor Risco/Retorno.", tip: "Nunca compre quando a distância for 'Longe' ou 'Resistência'." },
+
+                'val_phase': { title: "Fase Wyckoff Detectada", what: "A etapa atual do ciclo de mercado segundo o algoritmo.", interp: "ACUMULAÇÃO: Smart Money comprando. DISTRIBUIÇÃO: Smart Money vendendo.", action: "Alinhe sua operação com a fase. Compre na Acumulação/Markup.", tip: "A fase 'Spring' é a mais lucrativa, mas requer coragem para comprar na queda." },
+
+                'val_f0618': { title: "Nível Fib 0.618", what: "O 'Golden Ratio' de preço.", interp: "Historicamente, a correção mais comum em tendências saudáveis.", action: "Deixe ordens de compra limitadas nesta região.", tip: "Se perder o 0.618, a tendência pode ter revertido." },
+
+                'val_spark': { title: "Micro-Gráfico (30h)", what: "Visualização rápida da ação do preço recente.", interp: "Identifique a direção imediata e volatilidade visualmente.", tip: "Picos agudos geralmente são rejeitados (pavios)." },
+
+                'val_price': { title: "Cotação Atual", what: "Valor em USDT.", tip: "Use ordens limitadas para evitar slippage em moedas voláteis." },
+
+                'val_chg_24h': { title: "Variação Diária", what: "Performance hoje.", interp: "Líderes de alta tendem a continuar subindo no curto prazo (Inércia).", tip: "Evite comprar algo que já subiu 20% no dia, espere o pullback." },
+
+                'val_atr': { title: "Valor ATR", what: "Volatilidade em Dólares.", action: "Se ATR = 2.00, seu stop deve estar a pelo menos $4.00 de distância.", tip: "Protege você de ser violinado pelo ruído do mercado." },
+
+                // --- SYSTEM & RANKING ---
+                'sys_auto_refresh': { title: "Auto Refresh", what: "Contagem regressiva para recalculo pesado.", tip: "O preço é real-time, mas indicadores complexos atualizam a cada 60s para economizar processamento." },
+                
+                'rank_score': { title: "Score de Assimetria", what: "Ranking de qualidade técnica.", tip: "Foque nos Top 3 ativos com maior score para maximizar chances." },
+                
+                'hl_setup_title': { title: "Destaque: Setup", what: "O ativo com a melhor configuração técnica matemática no momento.", tip: "Seu dever de casa é analisar este gráfico primeiro." },
+                
+                'alert_auto': { title: "Alerta Automático", what: "Cria um alerta de preço 2% abaixo do valor atual.", tip: "Estratégia de 'Fishing': pegar correções rápidas em tendências de alta." }
+            },
+
+            // 2. CALC (Mantido intacto da versão anterior, pois estava correto)
+            Calc: {
+                avg: d => d.reduce((a,b)=>a+b,0)/d.length,
+                ema: (d, k) => { if(d.length<k) return null; let f=2/(k+1), e=d.slice(0,k).reduce((a,b)=>a+b,0)/k; for(let i=k;i<d.length;i++)e=(d[i]*f)+(e*(1-f)); return e; },
+                rsi: (d, p=14) => { if(d.length<p+1) return 50; let g=0,l=0; for(let i=d.length-p-1;i<d.length-1;i++){let x=d[i+1]-d[i]; if(x>=0)g+=x; else l-=x;} return l===0?100:100-(100/(1+g/l)); },
+                atr: (h,l,c,p=14) => { if(c.length<p+1) return 0; let tr = c.map((_,i)=> i==0?h[i]-l[i]:Math.max(h[i]-l[i], Math.abs(h[i]-c[i-1]), Math.abs(l[i]-c[i-1]))); return tr.slice(-p).reduce((a,b)=>a+b)/p; },
+                adx: (h,l,c,p=14) => { if(c.length<p*2) return {adx:0}; let tr = c.map((_,i)=> i==0?0:Math.max(h[i]-l[i], Math.abs(h[i]-c[i-1]), Math.abs(l[i]-c[i-1]))); let atr = tr.slice(-p).reduce((a,b)=>a+b)/p; return { adx: (atr/c[c.length-1])*1000 }; },
+                bb: (c, p=20) => { let s=c.slice(-p), m=s.reduce((a,b)=>a+b)/p, sd=Math.sqrt(s.reduce((a,b)=>a+Math.pow(b-m,2),0)/p); return {u:m+2*sd, l:m-2*sd, m}; },
+                obv: (c,v) => { let o=0; for(let i=1;i<c.length;i++) o+=c[i]>c[i-1]?v[i]:(c[i]<c[i-1]?-v[i]:0); return o; },
+                
+                run: (t, k1h, k1d, btc1d) => {
+                    let c=k1h.map(x=>x.c), h=k1h.map(x=>x.h), l=k1h.map(x=>x.l), v=k1h.map(x=>x.v), last=c[c.length-1];
+                    let rsi=App.Calc.rsi(c), bb=App.Calc.bb(c), ema200=App.Calc.ema(c,200);
+                    let atr=App.Calc.atr(h,l,c,14), adx=App.Calc.adx(h,l,c);
+                    let ema12=App.Calc.ema(c,12), ema26=App.Calc.ema(c,26), macdLine=ema12-ema26, signalLine=macdLine*0.8; 
+                    let macdHist = macdLine - signalLine;
+                    let obv=App.Calc.obv(c.slice(-50),v.slice(-50));
+                    let vwap=c.reduce((a,x,i)=>a+x*v[i],0)/v.reduce((a,b)=>a+b,0);
+                    
+                    let cD=k1d.map(x=>x.c), ch1h=(last/c[c.length-2]-1)*100, ch24h=(last/c[c.length-24]-1)*100, ch7d=cD.length>7?(last/cD[cD.length-7]-1)*100:0, ch30d=cD.length>30?(last/cD[cD.length-30]-1)*100:0;
+                    let vsBtc = (btc1d.length>7 && t!=='BTCUSDT') ? ch7d - ((btc1d[btc1d.length-1].c/btc1d[btc1d.length-7].c-1)*100) : 0;
+
+                    let phase="D (Tendência)", score=50, min50 = Math.min(...l.slice(-50)), isSpring = (l[l.length-1] <= min50 && c[c.length-1] > min50);
+                    if(rsi<30) { phase="A (Parada)"; score+=20; if(isSpring) phase="SPRING (Potential)"; }
+                    else if(rsi>70) { phase="Distribuição"; score-=20; }
+                    else if(last>bb.m) { phase="E (Markup)"; score+=10; }
+                    if(last>ema200) score+=10; if(vsBtc>0) score+=10; if(adx.adx>25) score+=5;
+                    
+                    let distSup=Math.abs((last-bb.l)/last)*100, sr=distSup<1.5?"Muito Próximo":(distSup<5?"Próximo":"Distante"), eval=score>75?"PERFECT":"NEUTRAL";
+                    let fh=Math.max(...h.slice(-100)), fl=Math.min(...l.slice(-100)), fib={ext1618:fh+(fh-fl)*0.618, ret618:fl+(fh-fl)*0.618, ret50:fl+(fh-fl)*0.5, ret382:fl+(fh-fl)*0.382};
+
+                    return { price:last, rsi, macd:macdHist, atr, bb, ema200, vwap, adx:adx.adx, obv, ch1h, ch24h, ch7d, ch30d, vsBtc, phase, score:Math.min(100,Math.max(0,score)), sr, eval, fib, spark:`M ${c.slice(-30).map((p,i)=>`${(i/29)*100},${30-((p-Math.min(...c.slice(-30)))/(Math.max(...c.slice(-30))-Math.min(...c.slice(-30)))||1)*30}`).join(' ')}` };
+                }
+            },
+
+            // 3. DATA
+            Data: {
+                init: async () => {
+                    App.UI.tooltips();
+                    await App.Data.fetch();
+                    App.Data.ws();
+                    App.UI.grid();
+                    App.UI.tables();
+                    setInterval(()=>{ let e=document.getElementById('countdown'), v=+e.innerText.replace('s',''); e.innerText=(v<=0?60:v-1)+'s'; if(v<=0)App.Data.fetch(); }, 1000);
+                },
+                fetch: async () => {
+                    let btc = await (await fetch(`https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=35`)).json();
+                    let btc1d = btc.map(x=>({c:+x[4]}));
+                    for(let t of App.State.tokens) {
+                        try {
+                            let r1 = await fetch(`https://api.binance.com/api/v3/klines?symbol=${t}&interval=1h&limit=250`);
+                            let r2 = await fetch(`https://api.binance.com/api/v3/klines?symbol=${t}&interval=1d&limit=35`);
+                            let d1 = await r1.json(), d2 = await r2.json();
+                            App.State.klines1h[t]=d1.map(x=>({time:x[0]/1000,o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[5]}));
+                            App.State.klines1d[t]=d2.map(x=>({c:+x[4]}));
+                            App.State.metrics[t]=App.Calc.run(t, App.State.klines1h[t], App.State.klines1d[t], btc1d);
+                        } catch(e){}
+                    }
+                    App.UI.tables();
+                    document.getElementById('last-update').innerText=new Date().toLocaleTimeString();
+                },
+                ws: () => {
+                    if(App.State.ws) App.State.ws.close();
+                    let streams = App.State.tokens.map(t=>t.toLowerCase()+'@ticker').join('/');
+                    App.State.ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
+                    App.State.ws.onmessage = e => { let msg=JSON.parse(e.data); App.UI.update(msg.data); };
+                }
+            },
+
+            // 4. UI (Interaction Update: Click instead of Hover)
+            UI: {
+                imgError: (img) => {
+                    const sym = img.closest('.card').dataset.symbol.replace('USDT','').toLowerCase();
+                    if(!img.dataset.tried) { img.dataset.tried="1"; img.src=`https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/${sym}.png`; }
+                    else { img.style.display='none'; }
+                },
+                
+                closeTooltip: () => {
+                    let ov = document.getElementById('metric-tooltip-overlay');
+                    ov.classList.add('translate-y-full', 'opacity-0', 'pointer-events-none');
+                    ov.classList.remove('translate-y-0', 'opacity-100');
+                },
+
+                tooltips: () => {
+                    let ov = document.getElementById('metric-tooltip-overlay');
+                    
+                    // CLICK Listener
+                    document.body.addEventListener('click', (e) => {
+                        // 1. Check if clicked element is a tooltip trigger
+                        let t = e.target.closest('[data-tip]');
+                        
+                        // 2. If clicked outside tooltip AND outside overlay, close it
+                        if (!t && !e.target.closest('#metric-tooltip-overlay')) {
+                            App.UI.closeTooltip();
+                            return;
+                        }
+
+                        // 3. If clicked a trigger, open content
+                        if (t) {
+                            e.stopPropagation(); // Prevent immediate close
+                            let d = App.Library[t.dataset.tip];
+                            if(!d) return; // No data found
+
+                            ov.innerHTML = `
+                                <button onclick="App.UI.closeTooltip()" class="absolute top-4 right-4 text-gray-500 hover:text-white text-lg p-2"><i class="fa-solid fa-times"></i></button>
+                                <div class="border-r border-gray-800 pr-6 overflow-y-auto max-h-full">
+                                    <h4 class="text-brand-500 font-bold text-xl mb-3 tracking-tight">${d.title}</h4>
+                                    <p class="text-sm text-gray-300 leading-relaxed mb-4">${d.what}</p>
+                                    ${d.calc ? `<div><div class="tip-head">Cálculo</div><p class="tip-body font-mono text-xs text-gray-500">${d.calc}</p></div>` : ''}
+                                </div>
+                                <div class="border-r border-gray-800 pr-6 overflow-y-auto max-h-full">
+                                    <div class="mb-4"><div class="tip-head">Interpretação</div><p class="tip-body tip-accent text-white">${d.interp||'-'}</p></div>
+                                    <div class="mb-4"><div class="tip-head">Ação Prática</div><p class="tip-body text-green-400">${d.action||'Observar contexto.'}</p></div>
+                                    <div><div class="tip-head text-red-400">Erros Comuns</div><p class="tip-body">${d.error||'-'}</p></div>
+                                </div>
+                                <div class="overflow-y-auto max-h-full pl-2">
+                                    <div class="bg-brand-900/10 border border-brand-500/20 p-4 rounded-lg mb-4">
+                                        <div class="tip-head text-brand-400 flex items-center gap-2"><i class="fa-solid fa-lightbulb"></i> Dica Master</div>
+                                        <p class="text-sm text-brand-100 italic">"${d.tip||''}"</p>
+                                    </div>
+                                    ${d.wyckoff ? `<div class="mb-2"><div class="tip-head text-yellow-500">Wyckoff Context</div><p class="tip-body">${d.wyckoff}</p></div>` : ''}
+                                    ${d.fib ? `<div><div class="tip-head text-purple-400">Fibonacci Context</div><p class="tip-body">${d.fib}</p></div>` : ''}
+                                </div>`;
+                            
+                            ov.classList.remove('translate-y-full', 'opacity-0', 'pointer-events-none');
+                            ov.classList.add('translate-y-0', 'opacity-100');
+                        }
+                    });
+                },
+                
+                tables: () => {
+                    let d = Object.entries(App.State.metrics).map(([t,m])=>({t,...m}));
+                    if(!d.length) return;
+                    const renderList = (id, arr, colFn, valFn) => {
+                        document.getElementById(id).innerHTML = arr.slice(0,10).map(x => `
+                            <tr class="hover:bg-white/5 cursor-pointer transition-colors border-b border-gray-800/50 last:border-0" onclick="App.UI.toggleCard(document.querySelector('.card[data-symbol=${x.t}]'))">
+                                <td class="p-2 font-bold text-white" data-tip="col_ticker">${x.t.replace('USDT','')}</td>
+                                <td class="p-2 text-center font-mono text-gray-400" data-tip="${colFn(x).tip}">${colFn(x).val}</td>
+                                <td class="p-2 text-right font-mono ${valFn(x).col}" data-tip="${valFn(x).tip}">${valFn(x).val}</td>
+                            </tr>`).join('');
+                    };
+                    renderList('list-gainers', [...d].sort((a,b)=>b.ch24h-a.ch24h), x=>({val:'$'+x.price.toFixed(x.price<1?4:2),tip:'val_price'}), x=>({val:'+'+x.ch24h.toFixed(2)+'%',col:'text-green-400',tip:'val_chg_24h'}));
+                    renderList('list-losers', [...d].sort((a,b)=>a.ch24h-b.ch24h), x=>({val:'$'+x.price.toFixed(x.price<1?4:2),tip:'val_price'}), x=>({val:x.ch24h.toFixed(2)+'%',col:'text-red-400',tip:'val_chg_24h'}));
+                    renderList('list-attraction', [...d].sort((a,b)=>b.score-a.score), x=>({val:x.score.toFixed(0),tip:'val_score'}), x=>({val:x.phase,col:'text-gray-400 text-[9px] uppercase',tip:'val_phase'}));
+                    renderList('list-oversold', [...d].sort((a,b)=>a.rsi-b.rsi), x=>({val:x.rsi.toFixed(1),tip:'val_rsi'}), x=>({val:x.sr,col:x.sr.includes('Muito')?'text-brand-400 font-bold':'text-gray-500',tip:'val_sr'}));
+
+                    let tb = document.getElementById('ranking-body'); tb.innerHTML='';
+                    d.sort((a,b)=>b.score-a.score).slice(0,15).forEach((m,i)=>{
+                        tb.innerHTML += `
+                        <tr class="table-row-hover border-b border-gray-800 cursor-pointer transition-colors">
+                            <td class="p-3 text-center text-gray-500 font-bold" data-tip="rank_pos" onclick="event.stopPropagation()">${i+1}</td>
+                            <td class="p-3 font-bold text-white" data-tip="rank_ticker" onclick="event.stopPropagation(); App.UI.toggleCard(document.querySelector('.card[data-symbol=${m.t}]'))">${m.t.replace('USDT','')}</td>
+                            <td class="p-3 text-center" data-tip="rank_score" onclick="event.stopPropagation()"><span class="px-2 py-1 rounded text-[10px] font-bold text-black ${m.score>70?'bg-score-high':(m.score<40?'bg-score-low':'bg-score-mid')}">${m.score.toFixed(0)}</span></td>
+                            <td class="p-3 text-center font-mono ${m.rsi<30?'text-green-400':(m.rsi>70?'text-red-400':'text-gray-400')}" data-tip="rank_rsi" onclick="event.stopPropagation()">${m.rsi.toFixed(1)}</td>
+                            <td class="p-3 text-center font-mono ${m.macd>0?'text-green-400':'text-red-400'}" data-tip="rank_macd" onclick="event.stopPropagation()">${m.macd.toFixed(4)}</td>
+                            <td class="p-3 text-center text-gray-400 font-mono text-[10px] uppercase" data-tip="rank_sr" onclick="event.stopPropagation()">${m.sr}</td>
+                            <td class="p-3" data-tip="rank_phase" onclick="event.stopPropagation()"><span class="text-[9px] uppercase bg-dark-800 px-2 py-1 rounded text-gray-300 border border-gray-700">${m.phase}</span></td>
+                            <td class="p-3 text-right" data-tip="rank_action" onclick="App.UI.toggleCard(document.querySelector('.card[data-symbol=${m.t}]'))"><i class="fa-solid fa-chevron-right text-gray-600 hover:text-white"></i></td>
+                        </tr>`;
+                    });
+                },
+                grid: () => {
+                    let g = document.getElementById('cards-grid'); g.innerHTML='';
+                    App.State.tokens.forEach(t => {
+                        let el = document.getElementById('card-template').content.cloneNode(true).querySelector('.card');
+                        el.dataset.symbol = t;
+                        el.querySelector('.symbol-ticker').innerText = t.replace('USDT','');
+                        el.querySelector('.symbol-img').src = `https://bin.bnbstatic.com/static/images/home/coin-logo/${t.replace('USDT','').toUpperCase()}.png`;
+                        el.querySelector('.btn-remove').onclick = (e)=>{e.stopPropagation(); App.Token.rem(t)};
+                        let m = App.State.metrics[t];
+                        if(m) {
+                            el.querySelector('.price-display').innerText = '$'+m.price.toFixed(4);
+                            el.querySelector('.wyckoff-badge').innerText = m.phase;
+                            el.querySelector('.score-badge').innerText = m.score.toFixed(0);
+                            el.querySelector('.score-badge').className += m.score>70?' bg-score-high':(m.score<40?' bg-score-low':' bg-score-mid');
+                            el.querySelector('.sparkline-path').setAttribute('d', m.spark);
+                            const set = (c,v) => { const n = el.querySelector(c); if(n) n.innerText = v; };
+                            set('.metric-rsi', m.rsi.toFixed(1));
+                            set('.metric-adx', m.adx.toFixed(1));
+                            set('.metric-sr', m.sr);
+                            set('.val-1h', (m.ch1h>0?'+':'')+m.ch1h.toFixed(2)+'%'); el.querySelector('.val-1h').className += m.ch1h>0?' text-green-400':' text-red-400';
+                            set('.val-24h', (m.ch24h>0?'+':'')+m.ch24h.toFixed(2)+'%');
+                            set('.val-7d', (m.ch7d>0?'+':'')+m.ch7d.toFixed(2)+'%');
+                            set('.val-30d', (m.ch30d>0?'+':'')+m.ch30d.toFixed(2)+'%');
+                            set('.val-atr', m.atr.toFixed(4));
+                            set('.val-ema', m.ema200?m.ema200.toFixed(4):'-');
+                            set('.val-vwap', m.vwap.toFixed(4));
+                            set('.val-bb', `${m.bb.l.toFixed(2)} - ${m.bb.u.toFixed(2)}`);
+                            set('.val-macd', m.macd.toFixed(4));
+                            set('.val-obv', (m.obv/1000000).toFixed(1)+'M');
+                            set('.val-f1618', m.fib.ext1618.toFixed(4));
+                            set('.val-f0618', m.fib.ret618.toFixed(4));
+                            set('.val-f0382', m.fib.ret382.toFixed(4));
+                            set('.val-vsbtc', m.vsBtc.toFixed(2)+'%');
+                            set('.val-eval', m.eval);
+                        }
+                        g.appendChild(el);
+                    });
+                },
+                update: (d) => {
+                    let c = document.querySelector(`.card[data-symbol="${d.s}"]`);
+                    if(!c) return;
+                    let p = +d.c, el = c.querySelector('.price-display');
+                    el.innerText = '$'+p.toFixed(p<1?6:2);
+                    el.classList.add(p>+el.dataset.v?'pulse-green':'pulse-red');
+                    setTimeout(()=>el.classList.remove('pulse-green','pulse-red'),800);
+                    el.dataset.v = p;
+                    App.Alerts.check(d.s, p);
+                },
+                toggleCard: (el) => {
+                    if(!el) return;
+                    let card = el.classList.contains('card') ? el : el.closest('.card');
+                    if(!card) return;
+                    card.scrollIntoView({behavior:'smooth',block:'center'});
+                    let b = card.querySelector('.card-body');
+                    if(b.classList.contains('hidden')) {
+                        document.querySelectorAll('.card-body').forEach(e=>e.classList.add('hidden'));
+                        b.classList.remove('hidden');
+                        let t = card.dataset.symbol, c = card.querySelector('.chart-container'); c.innerHTML='';
+                        let chart = LightweightCharts.createChart(c, {layout:{background:{color:'#000000'},textColor:'#6b7280'},grid:{vertLines:{color:'#1f2937'},horzLines:{color:'#1f2937'}},timeScale:{timeVisible:true}});
+                        let s = chart.addCandlestickSeries({upColor:'#10b981',downColor:'#ef4444'});
+                        s.setData(App.State.klines1h[t].map(x=>({time:x.time, open:x.o, high:x.h, low:x.l, close:x.c})));
+                        chart.timeScale().fitContent();
+                        App.State.charts[t] = {chart, s};
+                    } else {
+                        b.classList.add('hidden');
+                        if(App.State.charts[card.dataset.symbol]) { App.State.charts[card.dataset.symbol].chart.remove(); delete App.State.charts[card.dataset.symbol]; }
+                    }
+                }
+            },
+
+            Token: {
+                add: () => { let i=document.getElementById('add-input'), s=i.value.toUpperCase().trim(); if(s&&!App.State.tokens.includes(s+'USDT')) { App.State.tokens.push(s+'USDT'); localStorage.setItem('wyckoff_tokens', JSON.stringify(App.State.tokens)); location.reload(); } },
+                rem: (s) => { if(confirm('Remover?')) { App.State.tokens=App.State.tokens.filter(t=>t!==s); localStorage.setItem('wyckoff_tokens', JSON.stringify(App.State.tokens)); location.reload(); } }
+            },
+            Trade: {
+                exec: (btn, type) => {
+                    let c=btn.closest('.card'), s=c.dataset.symbol, p=+c.querySelector('.price-display').dataset.v;
+                    App.State.trades.unshift({ id:Date.now(), s, type, p, date:new Date().toLocaleString() });
+                    localStorage.setItem('wyckoff_trades', JSON.stringify(App.State.trades));
+                    let l = c.querySelector('.trade-list');
+                    l.innerHTML = `<div class="flex justify-between border-b border-gray-800/50 py-1"><span class="${type=='buy'?'text-green-500':'text-red-500'} font-bold">${type.toUpperCase()}</span><span class="text-white">$${p.toFixed(4)}</span></div>` + l.innerHTML;
+                }
+            },
+            Alerts: {
+                addSuggest: (btn) => { let c=btn.closest('.card'), s=c.dataset.symbol, p=+c.querySelector('.price-display').dataset.v; App.State.alerts.push({s, p:p*0.98, type:'COMPRA', active:true}); localStorage.setItem('wyckoff_alerts', JSON.stringify(App.State.alerts)); alert('Alerta criado -2%'); },
+                check: (s, p) => App.State.alerts.forEach(a => { if(a.active && a.s===s && Math.abs(p-a.p)/a.p < 0.005) { a.active=false; document.getElementById('alerts-panel').classList.remove('hidden'); document.getElementById('alerts-body').innerHTML+=`<tr class="border-b border-red-500/20"><td class="py-2 text-white font-bold">${s}</td><td class="py-2 text-yellow-500">$${a.p.toFixed(4)}</td><td class="py-2 text-white">$${p.toFixed(4)}</td><td class="py-2 text-right"><button class="bg-brand-600 text-white px-2 rounded text-[10px]" onclick="App.UI.toggleCard(document.querySelector('.card[data-symbol=${s}]'))">VER</button></td></tr>`; localStorage.setItem('wyckoff_alerts', JSON.stringify(App.State.alerts)); } })
+            },
+            Export: {
+                openModal: () => document.getElementById('export-modal').classList.remove('hidden'),
+                closeModal: () => document.getElementById('export-modal').classList.add('hidden'),
+                gen: () => {
+                    let d = App.State.tokens.map(t=>({Token:t, ...App.State.metrics[t]}));
+                    XLSX.writeFile(XLSX.utils.book_new(XLSX.utils.book_append_sheet(XLSX.utils.book_new(), XLSX.utils.json_to_sheet(d), "Relatorio")), "Wyckoff_Export.xlsx");
+                    App.Export.closeModal();
+                }
+            },
+            Core: { refreshData: () => location.reload() }
+        };
+
+        document.addEventListener('DOMContentLoaded', App.Data.init);
+    </script>
+</body>
+</html>
